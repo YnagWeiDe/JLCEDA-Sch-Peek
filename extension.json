@@ -1,0 +1,42 @@
+{
+	"name": "pcb-sch-peek",
+	"uuid": "cc3a2387e6ca4c77b706cfe0a0a9b16f",
+	"displayName": "聚联 · 原理图速览",
+	"description": "在 PCB 中点选器件、焊盘或走线，查看对应的原理图，沿网络逐个定位相连的器件。",
+	"version": "0.3.1",
+	"publisher": "Yang",
+	"engines": {
+		"eda": "^4.1.102"
+	},
+	"license": "Apache-2.0",
+	"categories": "Other",
+	"keywords": [
+		"PCB",
+		"原理图",
+		"位号",
+		"网络"
+	],
+	"images": {
+		"logo": "./images/ju-lian.png"
+	},
+	"activationEvents": {
+		"onStartupFinished": true
+	},
+	"entry": "./dist/index",
+	"dependentExtensions": {},
+	"headerMenus": {
+		"pcb": [
+			{
+				"id": "schematicPeek",
+				"title": "聚联 · 原理图速览",
+				"menuItems": [
+					{
+						"id": "togglePeek",
+						"title": "显示 / 隐藏速览    Shift + .",
+						"registerFn": "togglePeek"
+					}
+				]
+			}
+		]
+	}
+}

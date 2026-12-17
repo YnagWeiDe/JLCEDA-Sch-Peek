@@ -1,0 +1,52 @@
+{
+	"name": "pcb-sch-peek",
+	"type": "module",
+	"version": "0.3.1",
+	"private": true,
+	"description": "在 PCB 中点选器件、焊盘或走线，查看对应的原理图，沿网络逐个定位相连的器件。",
+	"author": "Yang",
+	"license": "Apache-2.0",
+	"engines": {
+		"node": ">=20.17.0"
+	},
+	"scripts": {
+		"compile": "rimraf ./dist/ && ts-node ./config/esbuild.prod.ts",
+		"lint": "eslint",
+		"fix": "eslint --fix",
+		"build": "npm run compile && ts-node ./build/packaged.ts",
+		"packaged": "ts-node ./build/packaged.ts",
+		"build:dev": "ts-node ./build/build.ts",
+		"dev:repack": "ts-node ./build/dev-repack.ts",
+		"version:bump": "ts-node ./build/version.ts bump",
+		"version:restore": "ts-node ./build/version.ts restore",
+		"debug": "ts-node ./build/dev.ts",
+		"update:check": "ts-node ./build/update.ts check",
+		"update": "ts-node ./build/update.ts update && npm install",
+		"manifest:generate": "npm install && ts-node ./build/manifest.ts generate",
+		"manifest:bump": "npm install && ts-node ./build/manifest.ts bump && npm install",
+		"test": "node --test tests/peek.test.mjs"
+	},
+	"devDependencies": {
+		"@antfu/eslint-config": "^5.4.1",
+		"@jlceda/pro-api-types": "^0.4.30",
+		"@types/fs-extra": "^11.0.4",
+		"@types/ws": "^8.5.13",
+		"esbuild": "^0.24.2",
+		"eslint": "^9.37.0",
+		"fs-extra": "^11.3.0",
+		"ignore": "^7.0.3",
+		"jszip": "^3.10.1",
+		"lint-staged": "^16.2.3",
+		"rimraf": "^6.0.1",
+		"simple-git-hooks": "^2.13.1",
+		"ts-node": "^10.9.2",
+		"typescript": "^5.7.3",
+		"ws": "^8.18.0"
+	},
+	"simple-git-hooks": {
+		"pre-commit": "npx lint-staged"
+	},
+	"lint-staged": {
+		"*": "eslint --fix"
+	}
+}

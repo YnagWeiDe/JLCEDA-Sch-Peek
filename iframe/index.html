@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>聚联 · 原理图速览</title>
+<style>
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+body { margin:0; color:#20262e; font:13px "Segoe UI","Microsoft YaHei",sans-serif; user-select:none; background:#fff; display:flex; height:100vh; overflow:hidden }
+main { flex:1; min-width:0; display:flex; flex-direction:column }
+header,footer,.bar,.pager,nav { display:flex; align-items:center; gap:6px }
+header,footer { padding:0 9px; background:#f7f9fb; height:40px; border-bottom:1px solid #dde2e8 }
+footer { height:42px; border-bottom:0; border-top:1px solid #dde2e8 }
+strong { color:#075e9f; font-size:15px }
+.ell,#value,#source,#ref,#network { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0 }
+#ref,#source { max-width:36%; flex-shrink:0 }
+#value { color:#48515d; flex:1 }
+#page { color:#626974; max-width:24% }
+button,input,select { font:inherit; color:inherit; height:28px; min-width:0; border:1px solid transparent; border-radius:4px; background:transparent }
+button { cursor:pointer; padding:0 6px; flex-shrink:0 }
+button:disabled { opacity:.4; cursor:default }
+button:not(:disabled):hover { background:#e7ecf2 }
+button:focus-visible,select:focus-visible,input:focus-visible { outline:2px solid #0874b9; outline-offset:-2px }
+nav { gap:1px }
+#in,#out,.arrow { font-size:18px; min-width:24px; line-height:20px }
+#view { flex:1; position:relative; overflow:hidden; touch-action:none }
+#view.active { cursor:grab }
+#view.active:active { cursor:grabbing }
+#sheet { position:absolute; transform-origin:0 0; pointer-events:none }
+img { display:block; width:100%; height:100% }
+#mark,.pin { position:absolute; transform:translate(-50%,-50%); border:2px solid #d97900; box-shadow:0 0 0 1px #fffc }
+#mark { left:50%; top:50%; border-radius:5px; background:rgba(255,194,0,.10) }
+.pin { width:13px; height:13px; border-radius:50%; background:#ffd55950 }
+#warning { margin:0; padding:5px 10px; font-size:12px; background:#fff4d2; color:#714a08; max-height:58px; overflow:auto; overflow-wrap:anywhere }
+#status { line-height:1.8; white-space:pre-line; overflow-wrap:anywhere; margin:0; position:absolute; top:50%; width:100%; text-align:center; transform:translateY(-50%); color:#60656b; padding:15px }
+aside { width:clamp(178px,32%,212px); border-left:1px solid #dce1e8; display:flex; flex-direction:column; background:#fafbfd }
+.bar { height:39px; padding:0 8px; justify-content:space-between }
+#source { max-width:57%; font-weight:600; color:#065d9c }
+#source:disabled { opacity:1 }
+#count,#position,.muted,.pager,small { color:#586372; font-size:12px; white-space:nowrap }
+input,select { border-color:#c9d1dc; background:white; padding:0 6px }
+input { margin:0 9px 6px; height:30px; flex-shrink:0 }
+#list { flex:1; display:grid; grid-template-rows:repeat(10,minmax(23px,1fr)); padding:0 5px; overflow:auto }
+.row { width:100%; height:100%; display:flex; gap:6px; align-items:center; text-align:left; padding:0 6px }
+.row .ell { flex:1 }
+.row small { max-width:39%; overflow:hidden; text-overflow:ellipsis }
+.row b { min-width:18px; text-align:right; color:#526171; font-size:12px; font-weight:400 }
+.row[aria-pressed=true],.row[aria-pressed=true]:hover { background:#deefff; color:#004878; border-left:3px solid #0876bc; padding-left:4px }
+.pager { height:36px; justify-content:center; border-top:1px solid #e1e5eb; gap:15px }
+#empty { margin:10px; font-size:12px; color:#60656b; text-align:center; grid-row:1/4 }
+#target { flex:1; max-width:55%; padding:0 3px }
+#network { flex:1; color:#0063a3; font-weight:600; text-align:left; padding:0 2px }
+#toggle { color:#005d97; font-size:12px }
+#hint { color:#606975; font-size:12px }
+@media(max-width:530px){header,footer{gap:3px;padding:0 5px}button{padding:0 4px}}
+.edge { position:fixed; z-index:5; touch-action:none }
+.n,.s { left:13px; right:13px; height:5px }
+.e,.w { top:13px; bottom:13px; width:5px }
+.nw,.ne,.sw,.se { width:13px; height:13px }
+.n,.nw,.ne { top:0 }
+.s,.sw,.se { bottom:0 }
+.w,.nw,.sw { left:0 }
+.e,.ne,.se { right:0 }
+.se,.sw { background:repeating-linear-gradient(135deg,transparent 0 2px,#8794a2 2px 3px); clip-path:polygon(100% 10%,100% 100%,10% 100%) }
+.sw { transform:scaleX(-1) }
+.edge:hover { background-color:#0876bc40 }
+</style>
+</head>
+<body>
+<main>
+<header>
+	<strong id="ref">速览</strong><span id="value"></span><span class="ell" id="page"></span>
+	<nav>
+		<button id="out" title="缩小" disabled>−</button>
+		<button id="reset" title="还原视图" disabled>居中</button>
+		<button id="in" title="放大" disabled>+</button>
+	</nav>
+	<button id="toggle" title="展开或收起网络栏" aria-expanded="true">网络 ›</button>
+</header>
+<p id="warning" role="status" hidden></p>
+<div id="view">
+	<div id="sheet" hidden><img id="circuit" alt="原理图局部"><div id="mark"></div><div id="pins"></div></div>
+	<p id="status" role="status">在 PCB 上选择器件、焊盘或走线</p>
+</div>
+<footer>
+	<span class="ell" id="hint">点网络查看另一端，再点切换下一个器件</span>
+	<button hidden id="network" title="切换下一个同网器件"></button>
+	<button hidden class="arrow" id="prev" title="上一个器件">‹</button>
+	<select hidden id="target" aria-label="跳到同网器件"></select>
+	<span hidden id="position"></span>
+	<button hidden class="arrow" id="next" title="下一个器件">›</button>
+</footer>
+</main>
+<aside>
+	<div class="bar"><button id="source" disabled>当前选择</button><span id="count">0 个网络</span></div>
+	<input type="search" id="search" placeholder="搜索网络名称" aria-label="搜索网络名称" autocomplete="off">
+	<div id="list"></div>
+	<div class="pager"><button class="arrow" id="back" title="上一页">‹</button><span id="pages">1 / 1</span><button class="arrow" id="forward" title="下一页">›</button></div>
+</aside>
+<script>
+const el = id => document.getElementById(id);
+const view = el('view'), sheet = el('sheet'), statusText = el('status');
+let scale = 2, x = 0, y = 0, drag = null;
+let source = { epoch:0, ref:'', rows:[] }, active, index = -1, page = 0, seq = 0;
+const pageSize = 10;
+function label(id, text) {
+	el(id).textContent = text;
+	el(id).title = text;
+}
+// 保持原图 3:2 比例。展开网络栏时按新的可见区域居中。
+function size() {
+	const w = Math.min(view.clientWidth, view.clientHeight * 1.5) * scale;
+	return [w, w / 1.5];
+}
+function place() {
+	const [w, h] = size();
+	const limit = (v, space) => space > 0 ? space/2 : Math.max(space, Math.min(0, v));
+	x = limit(x, view.clientWidth - w);
+	y = limit(y, view.clientHeight - h);
+	sheet.style.width = w + 'px';
+	sheet.style.height = h + 'px';
+	sheet.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+	rememberView();
+}
+function center() {
+	scale = 2;
+	const [w,h] = size();
+	x = (view.clientWidth - w) / 2;
+	y = (view.clientHeight - h) / 2;
+	place();
+}
+function zoom(factor, px = view.clientWidth / 2, py = view.clientHeight / 2) {
+	const next = Math.max(1, Math.min(6, scale * factor));
+	x = px - (px - x) * next / scale;
+	y = py - (py - y) * next / scale;
+	scale = next;
+	place();
+}
+el('in').onclick = () => zoom(1.25);
+el('out').onclick = () => zoom(0.8);
+el('reset').onclick = center;
+view.ondblclick = center;
+view.addEventListener('wheel', e => {
+	e.preventDefault();
+	if (sheet.hidden) return;
+	const rect = view.getBoundingClientRect();
+	zoom(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - rect.left, e.clientY - rect.top);
+}, { passive:false });
+view.onpointerdown = e => {
+	if (sheet.hidden || e.button !== 0) return;
+	view.setPointerCapture(e.pointerId);
+	drag = [e.clientX - x, e.clientY - y];
+};
+view.onpointermove = e => {
+	if (!drag) return;
+	x = e.clientX - drag[0];
+	y = e.clientY - drag[1];
+	place();
+};
+view.onlostpointercapture = () => { drag = null; };
+// 调整大小时保持视野中心和缩放倍率，不把已平移的图拉回器件中心。
+let lastView;
+function rememberView() {
+	lastView = { w:view.clientWidth, h:view.clientHeight, imageWidth:size()[0] };
+}
+rememberView();
+window.onresize = () => {
+	if (!view.clientWidth || !view.clientHeight) return;
+	const old = lastView;
+	rememberView();
+	if (!old.imageWidth) return center();
+	const ratio = lastView.imageWidth / old.imageWidth;
+	x = lastView.w / 2 - (old.w / 2 - x) * ratio;
+	y = lastView.h / 2 - (old.h / 2 - y) * ratio;
+	place();
+};
+el('toggle').onclick = () => {
+	const aside = document.querySelector('aside');
+	aside.hidden = !aside.hidden;
+	el('toggle').textContent = aside.hidden ? '‹ 网络' : '网络 ›';
+	el('toggle').setAttribute('aria-expanded', String(!aside.hidden));
+	center();
+};
+
+function show(data) {
+	drag = null;
+	const pins = data.connections || [];
+	const detail = pins.map(p => p.number + (p.name && p.name !== p.number ? ' ' + p.name : ' 脚')).join('、');
+	label('ref', data.designator || '速览');
+	label('value', [data.value, detail].filter(Boolean).join(' · '));
+	label('page', data.page || '');
+	sheet.hidden = !data.src;
+	view.classList.toggle('active', !!data.src);
+	statusText.textContent = data.message || '';
+	el('warning').textContent = data.warning || '';
+	el('warning').hidden = !data.warning;
+	statusText.hidden = !!data.src;
+	document.querySelectorAll('nav button').forEach(b => { b.disabled = !data.src; });
+	if (!data.src) return;
+	el('circuit').src = data.src;
+	el('mark').hidden = !!pins.length;
+	el('mark').style.width = 100 * data.boxWidth + '%';
+	el('mark').style.height = 100 * data.boxHeight + '%';
+	el('pins').replaceChildren(...pins.map(p => {
+		const spot = document.createElement('div');
+		spot.className = 'pin';
+		spot.style.left = 100 * p.x + '%';
+		spot.style.top = 100 * p.y + '%';
+		return spot;
+	}));
+	center();
+}
+
+el('circuit').onerror = () => {
+	if (!sheet.hidden) show({ designator:el('ref').textContent, message:'预览图加载失败，请重新选择器件。' });
+};
+
+function list() {
+	const query = el('search').value.trim().toLowerCase();
+	const rows = source.rows.filter(r => r.name.toLowerCase().includes(query));
+	const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+	page = Math.max(0, Math.min(pages - 1, page));
+	label('pages', (page + 1) + ' / ' + pages);
+	label('count', (query ? rows.length + '/' : '') + source.rows.length + ' 个网络');
+	el('back').disabled = page === 0;
+	el('forward').disabled = page === pages - 1;
+	const root = el('list');
+	root.replaceChildren();
+	if (!rows.length) {
+		const empty = document.createElement('div');
+		empty.id = 'empty';
+		empty.textContent = query ? '无匹配网络' : source.ref ? '没有已连接的网络' : '尚未选择';
+		root.append(empty);
+	}
+	for (const row of rows.slice(page * pageSize, (page + 1) * pageSize)) {
+		const b = document.createElement('button');
+		b.className = 'row';
+		b.setAttribute('aria-pressed', String(active === row));
+		const name = document.createElement('span'), pins = document.createElement('small'), count = document.createElement('b');
+		name.className = 'ell';
+		name.textContent = row.name;
+		const numbers = row.targets.find(t => t.ref === source.ref)?.pins || [];
+		pins.textContent = numbers.length ? numbers.join(',') + '脚' : '';
+		count.textContent = row.targets.length;
+		b.title = [row.name, pins.textContent, row.targets.length + ' 个器件，重复点击可遍历'].filter(Boolean).join(' · ');
+		b.append(name, pins, count);
+		b.onclick = () => choose(row);
+		root.append(b);
+	}
+}
+el('search').oninput = () => { page = 0; list(); };
+el('back').onclick = () => { page--; list(); };
+el('forward').onclick = () => { page++; list(); };
+
+function locate(ref) {
+	show({ designator:ref, message:'正在查找 ' + ref + '…' });
+	eda.sys_MessageBus.publish('pcb-sch-peek.locate', { epoch:source.epoch, seq:++seq, ref, net:active?.name || '' });
+}
+function jump(n) {
+	const total = active.targets.length;
+	if (!total) return;
+	index = (n + total) % total;
+	el('target').selectedIndex = index;
+	label('position', (index + 1) + '/' + total);
+	locate(active.targets[index].ref);
+}
+function controls(hint) {
+	el('hint').hidden = !!active?.targets.length;
+	label('hint', hint);
+	for (const id of ['network','prev','next','target','position']) el(id).hidden = !el('hint').hidden;
+	el('source').disabled = !source.ref || !active;
+	el('source').textContent = source.ref ? (active ? '↩ ' : '') + source.ref : '网络';
+	el('source').title = source.ref ? '返回 ' + source.ref + ' 的完整预览' : '当前网络';
+	list();
+}
+// 点网络从另一端开始；直接选中焊盘则先看该焊盘。重复点击按位号循环。
+function choose(row, direct = false) {
+	if (active === row) return jump(index + 1);
+	active = row;
+	const total = row.targets.length;
+	controls('该网络没有可定位的 PCB 器件');
+	if (!total) return show({ message:'该网络没有可定位的 PCB 器件' });
+	label('network', row.name);
+	el('network').title = row.name + ' · 下一个器件';
+	el('prev').disabled = el('next').disabled = total < 2;
+	const menu = el('target');
+	menu.replaceChildren(...row.targets.map(t => new Option(t.ref + (t.pins.length ? ' · ' + t.pins.join(',') + '脚' : ''))));
+	const from = row.targets.findIndex(t => t.ref === source.ref);
+	jump(direct && from >= 0 ? from : from + 1);
+}
+function home(message) {
+	active = undefined;
+	index = -1;
+	el('target').replaceChildren();
+	controls(source.unconnected ? '该焊盘未分配网络，右侧列出器件的其他网络' : '点网络查看另一端，再点切换下一个器件');
+	if (source.ref) locate(source.ref);
+	else show({ message });
+}
+el('source').onclick = () => home();
+el('prev').onclick = () => jump(index - 1);
+el('next').onclick = el('network').onclick = () => jump(index + 1);
+el('target').onchange = e => jump(e.target.selectedIndex);
+function receive(data) {
+	if (data.kind === 'image') {
+		if (data.epoch === source.epoch && data.seq === seq) show(data);
+		return;
+	}
+	if (data.epoch < source.epoch) return;
+	source = { ref:'', rows:[], ...data };
+	el('search').value = '';
+	const target = source.rows.findIndex(r => r.name === source.focus);
+	page = Math.floor(Math.max(0, target) / pageSize);
+	if (target >= 0) choose(source.rows[target], true);
+	else home(data.message);
+}
+list();
+eda.sys_MessageBus.subscribe('pcb-sch-peek.view', receive);
+eda.sys_MessageBus.publish('pcb-sch-peek.ready', true);
+</script>
+<script>
+// 焦点在预览内时，按键不会冒泡到 PCB 编辑器。保留搜索框的正常输入。
+window.addEventListener('keydown', e => {
+	if (e.code !== 'Period' || !e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+	if (e.target.matches?.('input,textarea,[contenteditable=true]')) return;
+	e.preventDefault();
+	e.stopPropagation();
+	if (!e.repeat) eda.sys_MessageBus.publish('pcb-sch-peek.toggle', true);
+});
+
+// 只取得自身边界。拖动时由 EDA 的窗口接口修改位置和大小，保持对边不动。
+const minWidth = 440, minHeight = 350;
+const titleHeight = 28;
+let resizing, pendingSize, busy = false;
+const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
+
+function computeSize(start, dx, dy) {
+	const { dir, left, top, w, h, viewport } = start;
+	const props = {};
+	if (dir.includes('w')) {
+		props.width = clamp(w - dx, minWidth, left + w);
+		props.x = left + w - props.width;
+	}
+	if (dir.includes('e')) props.width = clamp(w + dx, minWidth, viewport.width - left);
+	if (dir.includes('n')) {
+		props.height = clamp(h - dy, minHeight, top + h);
+		props.y = top + h - props.height;
+	}
+	if (dir.includes('s')) props.height = clamp(h + dy, minHeight, viewport.height - titleHeight - top);
+	return props;
+}
+
+// 高频拖动只保留最新尺寸，防止较慢的窗口调用排队或倒序覆盖。
+async function resizeFrame() {
+	if (busy || !pendingSize) return;
+	busy = true;
+	const props = pendingSize;
+	pendingSize = undefined;
+	try {
+		const ok = await eda.sys_IFrame.modifyIFrame('pcb-sch-peek', props);
+		if (!ok) throw new Error('无法调整窗口大小');
+	}
+	catch (e) {
+		resizing = pendingSize = undefined;
+		eda.sys_ToastMessage.showMessage(String(e));
+	}
+	finally {
+		busy = false;
+		if (pendingSize) requestAnimationFrame(resizeFrame);
+	}
+}
+
+function moveEdge(e) {
+	if (!resizing || resizing.pointer !== e.pointerId) return;
+	const dx = Math.round(e.screenX - resizing.x);
+	const dy = Math.round(e.screenY - resizing.y);
+	pendingSize = computeSize(resizing, dx, dy);
+	if (!busy && !resizing.queued) {
+		resizing.queued = true;
+		requestAnimationFrame(() => {
+			if (resizing) resizing.queued = false;
+			resizeFrame();
+		});
+	}
+}
+
+for (const dir of ['n','s','e','w','nw','ne','sw','se']) {
+	const edge = document.createElement('div');
+	edge.className = 'edge ' + dir;
+	edge.style.cursor = dir + '-resize';
+	edge.title = '拖动调整窗口大小';
+	edge.onpointerdown = e => {
+		if (e.button !== 0 || resizing) return;
+		e.preventDefault();
+		const rect = window.frameElement?.getBoundingClientRect();
+		const viewport = eda.sys_Window.getViewportSize();
+		const w = window.innerWidth, h = window.innerHeight;
+		const left = Math.max(0, Math.round(rect?.left ?? viewport.width - w - 24));
+		const top = Math.max(0, Math.round(rect ? rect.top - titleHeight : 92));
+		resizing = { dir, left, top, w, h, viewport, x:e.screenX, y:e.screenY, pointer:e.pointerId };
+		edge.setPointerCapture(e.pointerId);
+	};
+	edge.onpointermove = moveEdge;
+	edge.onpointerup = e => {
+		moveEdge(e);
+		resizing = undefined;
+	};
+	edge.onlostpointercapture = () => { resizing = undefined; };
+	document.body.append(edge);
+}
+</script>
+</body>
+</html>
