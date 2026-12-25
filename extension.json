@@ -2,14 +2,21 @@
 	"name": "pcb-sch-peek",
 	"uuid": "cc3a2387e6ca4c77b706cfe0a0a9b16f",
 	"displayName": "聚联 · 原理图速览",
-	"description": "在 PCB 中点选器件、焊盘或走线，查看对应的原理图，沿网络逐个定位相连的器件。",
-	"version": "0.3.1",
+	"description": "在 PCB 上速览原理图，搜索同一块板的原理图网络，逐个查看器件与连线，点击预览中的器件反选 PCB。",
+	"version": "0.4.1",
 	"publisher": "Yang",
 	"engines": {
 		"eda": "^4.1.102"
 	},
 	"license": "Apache-2.0",
-	"categories": "Other",
+	"repository": {
+		"type": "github",
+		"url": "https://github.com/YnagWeiDe/JLCEDA-Sch-Peek"
+	},
+	"categories": [
+		"PCB",
+		"Schematic"
+	],
 	"keywords": [
 		"PCB",
 		"原理图",
@@ -17,7 +24,8 @@
 		"网络"
 	],
 	"images": {
-		"logo": "./images/ju-lian.png"
+		"logo": "./images/logo.png",
+		"banner": "./images/banner.jpg"
 	},
 	"activationEvents": {
 		"onStartupFinished": true

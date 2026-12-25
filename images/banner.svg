@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="540" viewBox="0 0 1280 540" role="img" aria-labelledby="name">
+  <title id="name">聚联 · 原理图速览 By-Yang</title>
+  <rect width="1280" height="540" fill="#fff"/>
+  <g fill="none" stroke="#094c8b" stroke-linecap="round" transform="translate(12 126) scale(1.74)">
+    <path d="M157 112l28 28" stroke-width="16"/>
+    <circle cx="119" cy="74" r="53" stroke-width="11"/>
+    <path d="M85 74h25m18 0h25" stroke-width="7"/>
+    <path d="M110 53v42m18-42v42" stroke="#094c8b" stroke-width="9"/>
+  </g>
+  <g font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+    <text x="410" y="275" fill="#094c8b" font-size="95" font-weight="700">聚联 · 原理图速览</text>
+    <text x="414" y="354" fill="#47586b" font-size="41">在 PCB 上点选器件，沿网络查看连接</text>
+  </g>
+  <text x="1222" y="495" fill="#47586b" text-anchor="end" font-family="Segoe UI, sans-serif" font-weight="600" font-size="31">By-Yang</text>
+</svg>

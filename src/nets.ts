@@ -7,7 +7,20 @@ export interface Hit {
 	net?: string;
 }
 
-const natural = new Intl.Collator('en', { numeric: true }).compare;
+export const natural = new Intl.Collator('en', { numeric: true }).compare;
+
+export interface Target {
+	ref: string;
+	pins: string[];
+	page?: string;
+	partId?: string;
+	point?: { x: number; y: number; label: string; line?: number[][] };
+}
+
+export interface NetRow {
+	name: string;
+	targets: Target[];
+}
 
 // 一次读取各器件的焊盘摘要。网络按位号去重，保留同一器件的全部同网引脚。
 export function buildIndex(parts: IPCB_PrimitiveComponent[]) {

@@ -11,7 +11,13 @@ main { flex:1; min-width:0; display:flex; flex-direction:column }
 header,footer,.bar,.pager,nav { display:flex; align-items:center; gap:6px }
 header,footer { padding:0 9px; background:#f7f9fb; height:40px; border-bottom:1px solid #dde2e8 }
 footer { height:42px; border-bottom:0; border-top:1px solid #dde2e8 }
-strong { color:#075e9f; font-size:15px }
+#ref { color:#075e9f; font-size:14px; font-weight:600; padding:0 4px }
+#ref:disabled { opacity:1 }
+#ref:not(:disabled) { background:#e4f1fc }
+#ref:not(:disabled)::after { content:" ↗"; font-size:12px }
+#ref:not(:disabled):hover { background:#cde7ff }
+#path { position:absolute; inset:0; width:100%; height:100%; overflow:hidden }
+#feedback { position:absolute; bottom:10px; left:50%; transform:translateX(-50%); width:max-content; max-width:94%; padding:6px 10px; background:#22374ded; color:white; font-size:12px; border-radius:4px; pointer-events:none }
 .ell,#value,#source,#ref,#network { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0 }
 #ref,#source { max-width:36%; flex-shrink:0 }
 #value { color:#48515d; flex:1 }
@@ -69,7 +75,7 @@ input { margin:0 9px 6px; height:30px; flex-shrink:0 }
 <body>
 <main>
 <header>
-	<strong id="ref">速览</strong><span id="value"></span><span class="ell" id="page"></span>
+	<button id="ref" disabled>速览</button><span id="value"></span><span class="ell" id="page"></span>
 	<nav>
 		<button id="out" title="缩小" disabled>−</button>
 		<button id="reset" title="还原视图" disabled>居中</button>
@@ -79,16 +85,21 @@ input { margin:0 9px 6px; height:30px; flex-shrink:0 }
 </header>
 <p id="warning" role="status" hidden></p>
 <div id="view">
-	<div id="sheet" hidden><img id="circuit" alt="原理图局部"><div id="mark"></div><div id="pins"></div></div>
+	<div id="sheet" hidden>
+		<img id="circuit" alt="原理图局部">
+		<svg id="path" viewBox="0 0 1800 1200" aria-hidden="true"><polyline id="wire" fill="none" stroke="#ea8100" stroke-width="4" stroke-opacity=".8" vector-effect="non-scaling-stroke"/></svg>
+		<div id="mark"></div><div id="pins"></div>
+	</div>
+	<div id="feedback" role="status" hidden></div>
 	<p id="status" role="status">在 PCB 上选择器件、焊盘或走线</p>
 </div>
 <footer>
 	<span class="ell" id="hint">点网络查看另一端，再点切换下一个器件</span>
 	<button hidden id="network" title="切换下一个同网器件"></button>
-	<button hidden class="arrow" id="prev" title="上一个器件">‹</button>
-	<select hidden id="target" aria-label="跳到同网器件"></select>
+	<button hidden class="arrow" id="prev" title="上一个位置">‹</button>
+	<select hidden id="target" aria-label="跳到同网位置"></select>
 	<span hidden id="position"></span>
-	<button hidden class="arrow" id="next" title="下一个器件">›</button>
+	<button hidden class="arrow" id="next" title="下一个位置">›</button>
 </footer>
 </main>
 <aside>
@@ -100,7 +111,8 @@ input { margin:0 9px 6px; height:30px; flex-shrink:0 }
 <script>
 const el = id => document.getElementById(id);
 const view = el('view'), sheet = el('sheet'), statusText = el('status');
-let scale = 2, x = 0, y = 0, drag = null;
+let scale = 2, x = 0, y = 0, drag = null, clickTimer, feedbackTimer;
+let pendingEnter = false;
 let source = { epoch:0, ref:'', rows:[] }, active, index = -1, page = 0, seq = 0;
 const pageSize = 10;
 function label(id, text) {
@@ -139,7 +151,11 @@ function zoom(factor, px = view.clientWidth / 2, py = view.clientHeight / 2) {
 el('in').onclick = () => zoom(1.25);
 el('out').onclick = () => zoom(0.8);
 el('reset').onclick = center;
-view.ondblclick = center;
+view.ondblclick = () => { clearTimeout(clickTimer); center(); };
+function probe(click) {
+	if (!sheet.hidden) eda.sys_MessageBus.publish('pcb-sch-peek.probe', { epoch:source.epoch, seq, click });
+}
+el('ref').onclick = () => probe();
 view.addEventListener('wheel', e => {
 	e.preventDefault();
 	if (sheet.hidden) return;
@@ -149,13 +165,32 @@ view.addEventListener('wheel', e => {
 view.onpointerdown = e => {
 	if (sheet.hidden || e.button !== 0) return;
 	view.setPointerCapture(e.pointerId);
-	drag = [e.clientX - x, e.clientY - y];
+	clearTimeout(clickTimer);
+	drag = { startX:e.clientX, startY:e.clientY, dx:e.clientX - x, dy:e.clientY - y, moved:false };
 };
 view.onpointermove = e => {
 	if (!drag) return;
-	x = e.clientX - drag[0];
-	y = e.clientY - drag[1];
+	if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 4) return;
+	drag.moved = true;
+	x = e.clientX - drag.dx;
+	y = e.clientY - drag.dy;
 	place();
+};
+// 用平移和缩放后的图片边界换算位置。拖动、双击居中和切换预览都取消反选。
+view.onpointerup = e => {
+	if (!drag || drag.moved || e.button !== 0 || e.detail > 1 || sheet.hidden) return;
+	// 橙圈标的是引脚端点，通常在符号本体之外。圈内点击直接使用已知位号。
+	for (const pin of el('pins').children) {
+		const r = pin.getBoundingClientRect();
+		if (Math.hypot(e.clientX - r.left - r.width/2, e.clientY - r.top - r.height/2) <= r.width/2) {
+			clickTimer = setTimeout(() => probe(), 280);
+			return;
+		}
+	}
+	const rect = sheet.getBoundingClientRect();
+	const point = { x:(e.clientX - rect.left) / rect.width, y:(e.clientY - rect.top) / rect.height };
+	if (point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1)
+		clickTimer = setTimeout(() => probe(point), 280);
 };
 view.onlostpointercapture = () => { drag = null; };
 // 调整大小时保持视野中心和缩放倍率，不把已平移的图拉回器件中心。
@@ -184,21 +219,27 @@ el('toggle').onclick = () => {
 
 function show(data) {
 	drag = null;
+	clearTimeout(clickTimer);
+	el('feedback').hidden = true;
 	const pins = data.connections || [];
 	const detail = pins.map(p => p.number + (p.name && p.name !== p.number ? ' ' + p.name : ' 脚')).join('、');
-	label('ref', data.designator || '速览');
+	label('ref', data.designator || (data.src ? '局部' : '速览'));
+	el('ref').disabled = !data.designator || !data.src;
+	el('ref').title = el('ref').disabled ? '' : '在 PCB 上选中并定位 ' + data.designator;
+	view.title = data.src ? '点器件本体或橙色引脚圈反选 PCB，拖动平移，双击居中' : '';
 	label('value', [data.value, detail].filter(Boolean).join(' · '));
 	label('page', data.page || '');
 	sheet.hidden = !data.src;
 	view.classList.toggle('active', !!data.src);
 	statusText.textContent = data.message || '';
-	el('warning').textContent = data.warning || '';
-	el('warning').hidden = !data.warning;
+	el('warning').textContent = [source.warning, data.warning].filter(Boolean).join('。');
+	el('warning').hidden = !el('warning').textContent;
 	statusText.hidden = !!data.src;
 	document.querySelectorAll('nav button').forEach(b => { b.disabled = !data.src; });
 	if (!data.src) return;
 	el('circuit').src = data.src;
-	el('mark').hidden = !!pins.length;
+	el('wire').setAttribute('points', (data.line || []).map(([a,b]) => (a * 1800) + ',' + (b * 1200)).join(' '));
+	el('mark').hidden = !!pins.length || data.line?.length > 1;
 	el('mark').style.width = 100 * data.boxWidth + '%';
 	el('mark').style.height = 100 * data.boxHeight + '%';
 	el('pins').replaceChildren(...pins.map(p => {
@@ -215,13 +256,20 @@ el('circuit').onerror = () => {
 	if (!sheet.hidden) show({ designator:el('ref').textContent, message:'预览图加载失败，请重新选择器件。' });
 };
 
-function list() {
+function filtered() {
 	const query = el('search').value.trim().toLowerCase();
 	const rows = source.rows.filter(r => r.name.toLowerCase().includes(query));
+	const exact = rows.findIndex(r => r.name.toLowerCase() === query);
+	if (exact > 0) rows.unshift(...rows.splice(exact,1));
+	return rows;
+}
+function list() {
+	const query = el('search').value.trim();
+	const rows = filtered();
 	const pages = Math.max(1, Math.ceil(rows.length / pageSize));
 	page = Math.max(0, Math.min(pages - 1, page));
 	label('pages', (page + 1) + ' / ' + pages);
-	label('count', (query ? rows.length + '/' : '') + source.rows.length + ' 个网络');
+	label('count', source.loading ? '读取中…' : source.idle ? '全部图页' : (query ? rows.length + '/' : '') + source.rows.length + ' 个网络');
 	el('back').disabled = page === 0;
 	el('forward').disabled = page === pages - 1;
 	const root = el('list');
@@ -229,7 +277,7 @@ function list() {
 	if (!rows.length) {
 		const empty = document.createElement('div');
 		empty.id = 'empty';
-		empty.textContent = query ? '无匹配网络' : source.ref ? '没有已连接的网络' : '尚未选择';
+		empty.textContent = source.loading ? '正在建立网络列表…' : source.idle ? '点击搜索框读取网络' : source.message && source.global ? '读取失败' : query ? '无匹配网络' : source.global ? '没有命名网络' : source.ref ? '没有已连接的网络' : '尚未选择';
 		root.append(empty);
 	}
 	for (const row of rows.slice(page * pageSize, (page + 1) * pageSize)) {
@@ -239,22 +287,40 @@ function list() {
 		const name = document.createElement('span'), pins = document.createElement('small'), count = document.createElement('b');
 		name.className = 'ell';
 		name.textContent = row.name;
-		const numbers = row.targets.find(t => t.ref === source.ref)?.pins || [];
+		const numbers = source.ref ? row.targets.find(t => t.ref === source.ref)?.pins || [] : [];
 		pins.textContent = numbers.length ? numbers.join(',') + '脚' : '';
 		count.textContent = row.targets.length;
-		b.title = [row.name, pins.textContent, row.targets.length + ' 个器件，重复点击可遍历'].filter(Boolean).join(' · ');
+		b.title = [row.name, pins.textContent, row.targets.length + (source.global ? ' 个位置' : ' 个器件') + '，重复点击可遍历'].filter(Boolean).join(' · ');
 		b.append(name, pins, count);
 		b.onclick = () => choose(row);
 		root.append(b);
 	}
 }
-el('search').oninput = () => { page = 0; list(); };
+function scan(refresh = false) {
+	if (!source.global || source.loading || (!source.idle && !refresh)) return;
+	source.loading = true;
+	eda.sys_MessageBus.publish('pcb-sch-peek.scan', { epoch:source.epoch, refresh });
+}
+function enterNetwork() {
+	if (source.loading || source.idle) {
+		pendingEnter = true;
+		scan();
+		return;
+	}
+	const first = filtered()[0];
+	if (first) { page = 0; choose(first); }
+}
+el('search').onfocus = () => scan();
+el('search').oninput = () => { pendingEnter = false; page = 0; scan(); list(); };
+el('search').onkeydown = e => {
+	if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); enterNetwork(); }
+};
 el('back').onclick = () => { page--; list(); };
 el('forward').onclick = () => { page++; list(); };
 
 function locate(ref) {
-	show({ designator:ref, message:'正在查找 ' + ref + '…' });
-	eda.sys_MessageBus.publish('pcb-sch-peek.locate', { epoch:source.epoch, seq:++seq, ref, net:active?.name || '' });
+	show({ designator:ref, message:'正在查找 ' + (ref || active?.name || '连线') + '…' });
+	eda.sys_MessageBus.publish('pcb-sch-peek.locate', { epoch:source.epoch, seq:++seq, ref, index, net:active?.name || '' });
 }
 function jump(n) {
 	const total = active.targets.length;
@@ -268,9 +334,13 @@ function controls(hint) {
 	el('hint').hidden = !!active?.targets.length;
 	label('hint', hint);
 	for (const id of ['network','prev','next','target','position']) el(id).hidden = !el('hint').hidden;
-	el('source').disabled = !source.ref || !active;
+	el('source').disabled = source.global ? !!source.loading : !source.ref || !active;
 	el('source').textContent = source.ref ? (active ? '↩ ' : '') + source.ref : '网络';
 	el('source').title = source.ref ? '返回 ' + source.ref + ' 的完整预览' : '当前网络';
+	if (source.global) {
+		el('source').textContent = source.idle ? '全图搜索' : source.loading ? '全部图页' : '↻ 刷新';
+		el('source').title = '重新读取当前板的所有原理图图页';
+	}
 	list();
 }
 // 点网络从另一端开始；直接选中焊盘则先看该焊盘。重复点击按位号循环。
@@ -278,25 +348,33 @@ function choose(row, direct = false) {
 	if (active === row) return jump(index + 1);
 	active = row;
 	const total = row.targets.length;
-	controls('该网络没有可定位的 PCB 器件');
-	if (!total) return show({ message:'该网络没有可定位的 PCB 器件' });
+	const empty = source.global ? '该网络缺少可定位的坐标' : '该网络没有可定位的 PCB 器件';
+	controls(empty);
+	if (!total) return show({ message:empty });
 	label('network', row.name);
-	el('network').title = row.name + ' · 下一个器件';
+	el('network').title = row.name + ' · 下一个位置';
 	el('prev').disabled = el('next').disabled = total < 2;
 	const menu = el('target');
-	menu.replaceChildren(...row.targets.map(t => new Option(t.ref + (t.pins.length ? ' · ' + t.pins.join(',') + '脚' : ''))));
-	const from = row.targets.findIndex(t => t.ref === source.ref);
+	menu.replaceChildren(...row.targets.map((t,i) => new Option(
+		[t.ref || t.point.label + ' ' + (i+1), t.pins.length ? t.pins.join(',') + '脚' : '', t.page].filter(Boolean).join(' · ')
+	)));
+	const from = source.ref ? row.targets.findIndex(t => t.ref === source.ref) : -1;
 	jump(direct && from >= 0 ? from : from + 1);
 }
 function home(message) {
 	active = undefined;
 	index = -1;
 	el('target').replaceChildren();
+	if (source.global) {
+		controls('点网络查看各处连接，点图中器件反选 PCB');
+		const tip = source.idle ? '在 PCB 上选择器件、焊盘或走线\n也可以在右侧搜索原理图网络' : source.rows.length ? '输入网络名后按回车，或点击右侧网络\n再次点击可切换到下一个位置' : '原理图中未找到命名网络';
+		return show({ message:message || tip });
+	}
 	controls(source.unconnected ? '该焊盘未分配网络，右侧列出器件的其他网络' : '点网络查看另一端，再点切换下一个器件');
 	if (source.ref) locate(source.ref);
 	else show({ message });
 }
-el('source').onclick = () => home();
+el('source').onclick = () => source.global ? scan(true) : home();
 el('prev').onclick = () => jump(index - 1);
 el('next').onclick = el('network').onclick = () => jump(index + 1);
 el('target').onchange = e => jump(e.target.selectedIndex);
@@ -306,12 +384,33 @@ function receive(data) {
 		return;
 	}
 	if (data.epoch < source.epoch) return;
+	if (data.kind === 'probe') {
+		if (data.epoch !== source.epoch || data.seq !== seq) return;
+		clearTimeout(feedbackTimer);
+		label('feedback', data.message);
+		el('feedback').hidden = false;
+		feedbackTimer = setTimeout(() => { el('feedback').hidden = true; }, 2400);
+		return;
+	}
+	if (data.kind === 'progress') {
+		if (data.epoch !== source.epoch) return;
+		source = { ...source, idle:false, loading:true, rows:[], warning:'' };
+		return home(data.message);
+	}
+	if (data.kind === 'index' && data.epoch !== source.epoch) return;
 	source = { ref:'', rows:[], ...data };
-	el('search').value = '';
+	if (data.kind !== 'index') {
+		el('search').value = '';
+		pendingEnter = false;
+	}
+	el('search').placeholder = source.global ? '搜索原理图网络' : '搜索网络名称';
+	el('search').disabled = data.kind === 'clear';
 	const target = source.rows.findIndex(r => r.name === source.focus);
 	page = Math.floor(Math.max(0, target) / pageSize);
 	if (target >= 0) choose(source.rows[target], true);
 	else home(data.message);
+	if (data.kind === 'index' && pendingEnter) { pendingEnter = false; enterNetwork(); }
+	if (source.idle && document.activeElement === el('search')) scan();
 }
 list();
 eda.sys_MessageBus.subscribe('pcb-sch-peek.view', receive);

@@ -19,7 +19,11 @@
 debug.log
 /.edaignore
 /.sdk-manifest.json
-/docs/
+/docs/*
+!/docs/images/
+/docs/images/*
+!/docs/images/*.png
+!/docs/images/schematic-peek-demo.gif
 /tests/
 /images/*.svg
 /locales/

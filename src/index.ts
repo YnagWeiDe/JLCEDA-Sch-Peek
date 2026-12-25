@@ -1,6 +1,9 @@
-import type { Hit } from './nets';
+import type { Hit, NetRow } from './nets';
+import type { Click, Snapshot } from './probe';
 import { buildIndex, describe } from './nets';
 import { preview, schematicFor } from './preview';
+import { probePCB } from './probe';
+import { searchSchematic } from './search';
 
 const id = 'pcb-sch-peek';
 const tasks: ISYS_MessageBusTask[] = [];
@@ -8,7 +11,19 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let epoch = 0;
 let imageRequest = 0;
 let cache: { tabId: string; index: ReturnType<typeof buildIndex> } | undefined;
-let selection: (ReturnType<typeof describe> & { tabId: string }) | undefined;
+interface Selection {
+	tabId: string;
+	ref: string;
+	rows: NetRow[];
+	focus?: string;
+	unconnected?: boolean;
+	global?: boolean;
+}
+let selection: Selection | undefined;
+let globalCache: { tabId: string; rows: NetRow[]; warning: string } | undefined;
+let snapshot: { seq: number; image: Snapshot } | undefined;
+let probing = false;
+let scanning = false;
 
 let state: 'closed' | 'hidden' | 'visible' = 'closed';
 let switching = false;
@@ -46,6 +61,8 @@ function reset(): void {
 	clearTimeout(timer);
 	++epoch;
 	selection = undefined;
+	snapshot = undefined;
+	scanning = false;
 }
 
 function clearSelection(message = '在 PCB 上选择器件、焊盘或走线'): void {
@@ -55,7 +72,9 @@ function clearSelection(message = '在 PCB 上选择器件、焊盘或走线'): 
 
 async function readHit(): Promise<Hit | undefined> {
 	const items = await eda.pcb_SelectControl.getAllSelectedPrimitives();
-	if (items.length !== 1)
+	if (items.length > 1)
+		throw new Error('请单选一个器件、焊盘或走线');
+	if (!items.length)
 		return;
 	const item = items[0];
 	return {
@@ -67,7 +86,7 @@ async function readHit(): Promise<Hit | undefined> {
 }
 
 // 只在选择改变时建立网络列表。遍历时始终沿用原始器件的列表。
-function select(hit?: Hit): void {
+function select(hit?: Hit | null): void {
 	reset();
 	const token = epoch;
 	timer = setTimeout(async () => {
@@ -77,14 +96,19 @@ function select(hit?: Hit): void {
 				return;
 			if (doc?.documentType !== 3)
 				return clearSelection();
-			const picked = hit ?? await readHit();
+			const picked = hit === undefined ? await readHit() : hit;
 			if (token !== epoch)
 				return;
 			if (!picked) {
 				// 即使空板没有可选器件，打开速览也应能看到缺少原理图的原因。
 				await schematicFor(doc);
-				if (token === epoch)
-					clearSelection();
+				if (token !== epoch)
+					return;
+				selection = { tabId: doc.tabId, global: true, ref: '', rows: [] };
+				const cached = globalCache?.tabId === doc.tabId ? globalCache : undefined;
+				if (cached)
+					selection.rows = cached.rows;
+				send({ kind: 'selection', ...selection, idle: !cached, warning: cached?.warning });
 				return;
 			}
 			if (!cache || cache.tabId !== doc.tabId) {
@@ -108,21 +132,84 @@ function select(hit?: Hit): void {
 	}, 75);
 }
 
-function locate(req: { epoch: number; seq: number; ref: string; net: string }): void {
+async function scan(req: { epoch: number; refresh?: boolean }): Promise<void> {
+	const source = selection;
+	if (req.epoch !== epoch || !source?.global || scanning || (!req.refresh && source.rows.length))
+		return;
+	scanning = true;
+	snapshot = undefined;
+	globalCache = undefined;
+	source.rows = [];
+	++imageRequest;
+	const current = () => source === selection && req.epoch === epoch;
+	const progress = (message: string) => send({ kind: 'progress', message });
+	try {
+		progress('正在读取原理图网络…');
+		const doc = await eda.dmt_SelectControl.getCurrentDocumentInfo();
+		if (!current())
+			return;
+		if (doc?.documentType !== 3 || doc.tabId !== source.tabId)
+			return clearSelection();
+		const board = await schematicFor(doc);
+		const result = await searchSchematic(board, current, progress);
+		if (!current() || !result)
+			return;
+		source.rows = result.rows;
+		globalCache = { tabId: source.tabId, ...result };
+		send({ kind: 'index', ...source, warning: result.warning });
+	}
+	catch (e) {
+		if (current())
+			send({ kind: 'index', ...source, message: e instanceof Error ? e.message : String(e) });
+	}
+	finally {
+		if (current())
+			scanning = false;
+	}
+}
+
+async function probe(req: { epoch: number; seq: number; click?: Click }): Promise<void> {
+	const shown = snapshot;
+	const source = selection;
+	if (!source || !shown || probing || req.epoch !== epoch || shown.seq !== req.seq || state !== 'visible')
+		return;
+	const current = () => shown === snapshot && source === selection && state === 'visible';
+	probing = true;
+	try {
+		const ref = await probePCB(shown.image, source.tabId, req.click, current);
+		if (ref && current())
+			send({ kind: 'probe', seq: req.seq, message: `PCB 已选中 ${ref}` });
+	}
+	catch (e) {
+		if (current())
+			send({ kind: 'probe', seq: req.seq, message: e instanceof Error ? e.message : String(e) });
+	}
+	finally {
+		probing = false;
+	}
+}
+
+function locate(req: { epoch: number; seq: number; ref: string; net: string; index: number }): void {
 	const source = selection;
 	if (!source || req.epoch !== epoch)
 		return;
-	const node = source.rows.find(r => r.name === req.net)?.targets.find(t => t.ref === req.ref);
-	if (!node && (req.net || req.ref !== source.ref))
+	const node = source.rows.find(r => r.name === req.net)?.targets[req.index];
+	if (req.net ? !node || req.ref !== node.ref : !req.ref || req.ref !== source.ref)
 		return;
+	snapshot = undefined;
 	const ticket = ++imageRequest;
 	const current = () => req.epoch === epoch && ticket === imageRequest;
 	clearTimeout(timer);
 	timer = setTimeout(async () => {
 		try {
-			const image = await preview(req.ref, current, node?.pins, source.tabId);
-			if (current())
-				send({ kind: 'image', seq: req.seq, ...image, message: image ? '' : '请重新选择 PCB 器件' });
+			const image = await preview(req.ref, current, node?.pins, source.tabId, node);
+			if (!current())
+				return;
+			if (!image)
+				return send({ kind: 'image', seq: req.seq, message: '请重新选择 PCB 器件' });
+			const { ctx, region, ...view } = image;
+			snapshot = { seq: req.seq, image: { ctx, region, designator: view.designator } };
+			send({ kind: 'image', seq: req.seq, ...view });
 		}
 		catch (e) {
 			if (current())
@@ -136,6 +223,7 @@ function stop(): void {
 	dirty = false;
 	reset();
 	cache = undefined;
+	globalCache = undefined;
 	for (const task of tasks.splice(0)) task.cancel();
 	eda.pcb_Event.removeEventListener(id);
 	eda.pcb_Event.removeEventListener(`${id}.parts`);
@@ -153,6 +241,10 @@ export async function togglePeek(): Promise<void> {
 		if (state === 'visible') {
 			if (await eda.sys_IFrame.hideIFrame(id)) {
 				state = 'hidden';
+				if (scanning) {
+					dirty = true;
+					reset();
+				}
 				return;
 			}
 			stop();
@@ -183,6 +275,8 @@ async function openPeek(): Promise<void> {
 	try {
 		tasks.push(eda.sys_MessageBus.subscribe(`${id}.ready`, () => select()));
 		tasks.push(eda.sys_MessageBus.subscribe(`${id}.locate`, locate));
+		tasks.push(eda.sys_MessageBus.subscribe(`${id}.scan`, scan));
+		tasks.push(eda.sys_MessageBus.subscribe(`${id}.probe`, probe));
 		tasks.push(eda.sys_MessageBus.subscribe(`${id}.toggle`, togglePeek));
 		eda.pcb_Event.addMouseEventListener(id, 'all', (type, items) => {
 			if (type === 'move')
@@ -192,7 +286,7 @@ async function openPeek(): Promise<void> {
 				return;
 			}
 			if (type === 'clearSelected')
-				clearSelection();
+				return select(null);
 			if (type !== 'selected')
 				return;
 			if (items.length > 1)
@@ -204,13 +298,17 @@ async function openPeek(): Promise<void> {
 			if (state === 'hidden')
 				dirty = true;
 			cache = undefined;
+			globalCache = undefined;
 		};
 		eda.pcb_Event.addPrimitiveEventListener(`${id}.parts`, 'all', invalidate);
 		eda.pcb_Event.addNetEventListener(`${id}.nets`, 'all', invalidate);
 		eda.dmt_Event.addEditorTabEventListener(`${id}.tab`, 'all', (type) => {
 			if (type === 'toggle') {
 				invalidate();
-				clearSelection();
+				if (state === 'visible')
+					select();
+				else
+					reset();
 			}
 		});
 		const opened = await eda.sys_IFrame.openIFrame('/iframe/index.html', w, Math.min(400, height - 130), id, {

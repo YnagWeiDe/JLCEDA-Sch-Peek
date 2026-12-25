@@ -1,9 +1,9 @@
 {
 	"name": "pcb-sch-peek",
 	"type": "module",
-	"version": "0.3.1",
+	"version": "0.4.1",
 	"private": true,
-	"description": "在 PCB 中点选器件、焊盘或走线，查看对应的原理图，沿网络逐个定位相连的器件。",
+	"description": "在 PCB 上速览原理图，搜索同一块板的原理图网络，逐个查看器件与连线，点击预览中的器件反选 PCB。",
 	"author": "Yang",
 	"license": "Apache-2.0",
 	"engines": {
